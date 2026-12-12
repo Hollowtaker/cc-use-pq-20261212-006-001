@@ -80,9 +80,10 @@ export function stockAvailability(input: Registry, account: string, depot: strin
     const id = tag.slice(account.length + 1);
     for (const row of items(input, account, id, "swapped")) {
       if (row.event.day <= day) {
-        const used = spent.get(row.event.replacement) ?? [];
+        const slot = row.event.depot + "/" + row.event.replacement;
+        const used = spent.get(slot) ?? [];
         used.push(row.event.ticket);
-        spent.set(row.event.replacement, used);
+        spent.set(slot, used);
       }
     }
     for (const row of items(input, account, id, "stock")) {
@@ -94,7 +95,7 @@ export function stockAvailability(input: Registry, account: string, depot: strin
   let available = 0;
   const details = [];
   for (const row of pool) {
-    const used = spent.get(row.event.serial)?.sort() ?? [];
+    const used = spent.get(row.event.depot + "/" + row.event.serial)?.sort() ?? [];
     if (!used.length) {
       available++;
     }

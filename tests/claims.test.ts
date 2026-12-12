@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { packPallet } from "../src/bundle/pallet.js";
-import { registry } from "../src/desk/registry.js";
+import { registry, items } from "../src/desk/registry.js";
 import { chronology, depotActivity } from "../src/desk/chronology.js";
 import { authorize } from "../src/claims/eligibility.js";
 import { compareClaim, network, stockAvailability } from "../src/claims/overview.js";
@@ -98,6 +98,46 @@ test("account boundaries prevent the stock of a parallel company from being inte
   const report = stockAvailability(registry([d.paperwork, absent, d.audit]), "SISTER", depot, 22, 20);
   assert.equal(report.available, 1);
   assert.equal(report.assigned, 0);
+});
+
+test("a same-tag reel from another warehouse is a distinct part, not a disputed twin", () => {
+  const d = dossier();
+  const foreign = packPallet(40, 2, [{ ...d.stock, depot: "STORE-B", batch: "LOT-9", day: 8 }]);
+  const mixed = registry([...d.full, foreign]);
+  assert.deepEqual(Array.from(mixed.disputes.keys()), []);
+  assert.deepEqual(items(mixed, owner, d.stock.serial, "stock").map(row => row.event.depot), ["STORE-B", depot]);
+  const local = claim([...d.full, foreign]);
+  assert.equal(local.status, "authorized");
+  assert.equal(local.amount, d.bill.cents);
+  assert.ok(!local.evidence.some(row => row.id === 40));
+});
+
+test("a distant same-tag reel neither shadows nor reserves the local replacement", () => {
+  const d = dossier();
+  const foreignOnly = packPallet(40, 2, [{ ...d.stock, depot: "STORE-B", day: 8 }]);
+  const absent = claim([d.paperwork, packPallet(20, 2, [d.change]), d.audit, foreignOnly]);
+  assert.equal(absent.status, "held");
+  assert.ok(absent.reasons.includes("invalid replacement stock or event date"));
+  const tagged = packPallet(41, 2, [{ ...d.change, serial: "DRIVE-99", depot: "STORE-B", ticket: "T-B" }]);
+  const report = stockAvailability(registry([packPallet(20, 2, [d.stock]), tagged]), owner, depot, 22, 10);
+  assert.equal(report.assigned, 0);
+  assert.equal(report.available, 1);
+  assert.deepEqual(report.details[0].reserved, []);
+});
+
+test("a conflict at another warehouse does not spread into the local claim", () => {
+  const d = dossier();
+  const first = packPallet(40, 2, [{ ...d.stock, depot: "STORE-B", batch: "LOT-X" }]);
+  const second = packPallet(41, 2, [{ ...d.stock, depot: "STORE-B", batch: "LOT-Y" }]);
+  const mixed = registry([...d.full, first, second]);
+  assert.deepEqual(Array.from(mixed.disputes.keys()), [owner + "/" + d.stock.serial + "/stock/STORE-B"]);
+  const result = claim([...d.full, first, second]);
+  assert.deepEqual(result.reasons, []);
+  assert.equal(result.status, "authorized");
+  const localConflict = packPallet(42, 2, [{ ...d.stock, batch: "LOT-X" }]);
+  const tainted = claim([...d.full, localConflict]);
+  assert.equal(tainted.status, "held");
+  assert.ok(tainted.reasons.includes("replacement stock unavailable"));
 });
 
 test("the amount cannot exceed the ceiling across independently closed tickets", () => {

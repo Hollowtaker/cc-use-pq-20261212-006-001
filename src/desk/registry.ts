@@ -100,9 +100,16 @@ export function items<T extends Event["type"]>(input: Registry, account: string,
   return matches.filter((row): row is Located<Extract<Event, { type: T }>> => row.event.type === type);
 }
 
-export function disputes(input: Registry, account: string, serial: string) {
+export function disputes(input: Registry, account: string, serial: string, depot?: string) {
   const prefix = key(account) + "/" + key(serial) + "/";
-  return Array.from(input.disputes).filter(([id]) => id.startsWith(prefix)).map(([id, records]) => ({
+  const stockPrefix = prefix + "stock/";
+  const source = depot === undefined ? null : key(depot);
+  return Array.from(input.disputes).filter(([id]) => {
+    if (!id.startsWith(prefix)) {
+      return false;
+    }
+    return source === null || !id.startsWith(stockPrefix) || id === stockPrefix + source;
+  }).map(([id, records]) => ({
     id, sources: uniqueSources(records.flatMap(row => row.sources)),
   }));
 }

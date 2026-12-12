@@ -44,15 +44,17 @@ export function chain(input: Registry, unit: Located<Installed>, day: number) {
       problems.push({ serial: current, ticket: null, reason: "competing replacements", rows: changes });
       return { origin: serial, current, currentOwner, history, problems };
     }
-    const available = items(input, account, change.replacement, "stock")[0];
+    const stocks = items(input, account, change.replacement, "stock");
+    const available = stocks.find(row => row.event.depot === change.depot);
     const elsewhere = foreign.get(change.replacement) ?? [];
-    const reused = elsewhere.some(row => row.event.serial !== current);
+    const reused = elsewhere.some(row => row.event.serial !== current && row.event.depot === change.depot);
     if (!available || available.event.day > change.day || available.event.product !== product
-        || available.event.depot !== change.depot || change.day < previousDate || reused || seen.has(change.replacement)) {
+        || change.day < previousDate || reused || seen.has(change.replacement)) {
       const reason = seen.has(change.replacement) ? "replacement cycle"
         : reused ? "replacement already claimed"
-        : !available ? "replacement stock unavailable" : "invalid replacement stock or event date";
-      problems.push({ serial: current, ticket: change.ticket, reason, rows: [...(available ? [available] : []), ...elsewhere] });
+        : !stocks.length ? "replacement stock unavailable" : "invalid replacement stock or event date";
+      const examined = available ? [available] : stocks;
+      problems.push({ serial: current, ticket: change.ticket, reason, rows: [...examined, ...elsewhere] });
       return { origin: serial, current, currentOwner, history, problems };
     }
     history.push({ prior: current, current: change.replacement, date: change.day,

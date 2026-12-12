@@ -155,7 +155,10 @@ export function eventIdentity(row: Event) {
   if (row.type === "contract") {
     return scope + "/" + row.from;
   }
-  if (row.type === "stock" || row.type === "installed") {
+  if (row.type === "stock") {
+    return scope + "/" + row.depot;
+  }
+  if (row.type === "installed") {
     return scope;
   }
   if (row.type === "cost") {

@@ -55,6 +55,14 @@ test("every event is decoded without consulting JSON or external source data", (
   }
 });
 
+test("stock identity includes the supplying warehouse while other events ignore it", () => {
+  const d = dossier();
+  const elsewhere = { ...d.stock, depot: "STORE-B" };
+  assert.notEqual(eventIdentity(d.stock), eventIdentity(elsewhere));
+  assert.equal(eventIdentity(d.stock), owner + "/" + d.stock.serial + "/stock/" + d.stock.depot);
+  assert.notEqual(eventIdentity(d.change), eventIdentity({ ...d.change, ticket: "RETURN-9" }));
+});
+
 test("both layout editions preserve semantics and produce different physical positions", () => {
   const d = dossier();
   const rows = [d.contract, d.installed, d.change];
@@ -142,6 +150,28 @@ test("untrusted copies and per-file diagnostics retain exact physical shape", ()
     assert.equal(delta.rows[0].ordinal, 2);
   }
   assert.deepEqual(comparePallets(supply, audit, 5), { comparable: false, old: 20, now: 30 });
+});
+
+test("bad dictionary, unknown reference and same-tag sources stay separate diagnostics", () => {
+  const d = dossier();
+  const badDictionary = Buffer.from(packPallet(52, 2, [{ ...d.stock, serial: "DRIVE-13" }]));
+  const dictEnd = 68 + badDictionary.readUInt32BE(16);
+  badDictionary[69] = 0xf0;
+  createHash("sha256").update(badDictionary.subarray(68, dictEnd)).digest().copy(badDictionary, 24);
+  const reference = Buffer.from(packPallet(50, 2, [d.stock, { ...d.stock, serial: "DRIVE-12" }]));
+  const second = readPallet(reference).rows[1].source;
+  reference.writeUInt16BE(9999, second.offset + 1);
+  createHash("sha256").update(reference.subarray(second.offset - 6, second.offset + second.length))
+    .digest().copy(reference, second.offset + second.length, 0, 8);
+  const foreign = packPallet(51, 2, [{ ...d.stock, depot: "STORE-B" }]);
+  const batch = registry([d.paperwork, d.supply, d.audit, badDictionary, reference, foreign]);
+  const summary = diagnostics(batch, 10);
+  assert.equal(summary.reasons["keyword is not ASCII"], 1);
+  assert.equal(summary.reasons["invalid dictionary reference"], 1);
+  assert.ok(!("two different pallets share a number" in summary.reasons));
+  assert.deepEqual(batch.files.get(50)?.rows.map(row => row.source.row), [1]);
+  assert.deepEqual(batch.files.get(51)?.rows.map(row => row.event.type === "stock" ? row.event.depot : null), ["STORE-B"]);
+  assert.equal(batch.claims.get(owner + "/" + serial)?.length, 6);
 });
 
 test("inbound accounting deduplicates exact pallets without picking competing originals", () => {

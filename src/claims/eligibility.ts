@@ -79,7 +79,7 @@ export function authorize(input: Registry, account: string, serial: string, tick
   report.step = step;
   const sources = new Set([serial, step.prior, step.current]);
   for (const id of sources) {
-    const conflict = disputes(input, account, id);
+    const conflict = disputes(input, account, id, step.depot);
     report.reasons.push(...conflict.map(row => "contested event " + row.id));
     report.evidence.push(...conflict.flatMap(row => row.sources));
   }
